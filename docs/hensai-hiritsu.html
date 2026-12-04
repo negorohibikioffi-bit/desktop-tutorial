@@ -242,10 +242,10 @@ function App() {
     const [spouse, setSpouse] = useState(!!sv('spouse', false));
     const [kids, setKids] = useState(() => { const k = sv('kids', 0); return typeof k === 'boolean' ? (k ? 1 : 0) : k; });
     const [pref, setPref] = useState(sv('pref', "千葉県"));
-    const [owned, setOwned] = useState(sv('owned', [{ orig: 0, debt: 0, payment: 0, rent: 0, mgmt: 0 }]));
+    const [owned, setOwned] = useState(sv('owned', [{ orig: 0, debt: 0, payment: 0, rent: 0, mgmt: 0, sub: 0 }]));
     const [others, setOthers] = useState(sv('others', [{ debt: 0, payment: 0 }]));
     const [homeRent, setHomeRent] = useState(sv('homeRent', 30000));
-    const [props, setProps] = useState(sv('props', [{ price: 30000000, bonus: 0, rent: 80000, mgmt: 0 }]));
+    const [props, setProps] = useState(sv('props', [{ price: 30000000, bonus: 0, rent: 80000, mgmt: 0, sub: 0 }]));
     const [deduction, setDeduction] = useState(sv('deduction', ''));
     const [tab, setTab] = useState("input");
     useEffect(() => {
@@ -261,10 +261,10 @@ function App() {
         setSpouse(false);
         setKids(0);
         setPref("千葉県");
-        setOwned([{ orig: 0, debt: 0, payment: 0, bonus: 0, rent: 0, mgmt: 0 }]);
+        setOwned([{ orig: 0, debt: 0, payment: 0, bonus: 0, rent: 0, mgmt: 0, sub: 0 }]);
         setOthers([{ debt: 0, payment: 0, bonus: 0 }]);
         setHomeRent(30000);
-        setProps([{ price: 30000000, bonus: 0, rent: 80000, mgmt: 0 }]);
+        setProps([{ price: 30000000, bonus: 0, rent: 80000, mgmt: 0, sub: 0 }]);
         setDeduction('');
     };
     const uOwn = (i, k, v) => setOwned(p => p.map((x, j) => j === i ? { ...x, [k]: v } : x));
@@ -276,6 +276,7 @@ function App() {
         const existPayY = owned.reduce((t, o) => t + (Number(o.payment) || 0) * 12, 0);
         const existRentY = owned.reduce((t, o) => t + (Number(o.rent) || 0) * 12, 0);
         const existMgmtY = owned.reduce((t, o) => t + (Number(o.mgmt) || 0) * 12, 0);
+        const existSubY = owned.reduce((t, o) => t + (Number(o.sub) || 0) * 12, 0);
         const otherPayY = others.reduce((t, o) => t + (Number(o.payment) || 0) * 12, 0);
         // ボーナス払いは年2回（Excel 入力シート!H17＝年額＋ボーナス×2）
         const existBonusY = owned.reduce((t, o) => t + (Number(o.bonus) || 0) * 2, 0);
@@ -290,13 +291,15 @@ function App() {
             const bonus = Number(p.bonus) || 0;
             const rent = Number(p.rent) || 0;
             const mgmt = Number(p.mgmt) || 0;
-            return { price, mp, yp, bonus, rent, mgmt };
+            const sub = Number(p.sub) || 0;
+            return { price, mp, yp, bonus, rent, mgmt, sub };
         });
         const propYearlyTotal = pc.reduce((t, p) => t + p.yp + p.bonus * 2, 0);
         // 指定金利での今回物件の年間返済（ボーナス込み）
         const propYearlyAt = r => pc.reduce((t, p) => t + (p.price > 0 ? PMT(r / 12, 35 * 12, p.price) * 12 : 0) + p.bonus * 2, 0);
         const propRentTotal = pc.reduce((t, p) => t + p.rent, 0) * 12;
         const propMgmtTotal = pc.reduce((t, p) => t + p.mgmt, 0) * 12;
+        const propSubTotal = pc.reduce((t, p) => t + p.sub, 0) * 12;
         const propPriceTotal = pc.reduce((t, p) => t + p.price, 0);
         const totalAP = existTotalY + propYearlyTotal;
         const totalRent = existRentY + propRentTotal;
@@ -352,8 +355,10 @@ function App() {
         const hPR = propYearlyAt(RATES.hig);
         const hTR = hPR + existTotalY;
         const hS35 = s * 0.35;
-        const hR70 = (totalRent - (existMgmtY + propMgmtTotal)) * 0.7;
-        const hMargin = (hS35 + hR70) - hTR;
+        // Excel「東日本 返比」準拠：家賃から管理費・修繕積立金（管積）とサブリース手数料を引いた額の70%を12か月分
+        const hR70 = (totalRent - (existMgmtY + propMgmtTotal) - (existSubY + propSubTotal)) * 0.7;
+        const hIncome = hS35 + hR70;
+        const hMargin = hIncome - hTR;
         const hBM = s <= 10000000 ? 10 : 12;
         return {
             pc, propYearlyTotal, propRentTotal, propPriceTotal,
@@ -363,7 +368,7 @@ function App() {
             sbj: { fam: sbjFam, famN, ym: sbjYM, bm: 10, mPass: sbjYM < 10, a1: sbjA1, b: sbjB, ratio: sbjRatio, rPass: sbjRatio < 0.5, disp: sbjDisp, dPass: sbjDisp >= 1000000, pass: sbjYM < 10 && sbjRatio < 0.5 && sbjDisp >= 1000000 },
             ion: { ap: ionAP, r1: ionR1, r2: ionR2, bm: ionBM, disp: ionDisp, rPass: ionR1 < 0.5 && ionR2 < 0.35, mPass: yrMult < ionBM, dPass: ionDisp > 100000, pass: ionR1 < 0.5 && ionR2 < 0.35 && yrMult < ionBM && a >= 25 && yrs >= 2 && ionDisp > 100000 },
             sbi: { ap: sbiAP, ratio: sbiRatio, br: sbiBR, bm: sbiBM, rate: sbiRate2, pass: sbiRatio < sbiBR && yrMult < sbiBM && a >= 25 && yrs >= 3 },
-            hig: { pr: hPR, tr: hTR, s35: hS35, r70: hR70, margin: hMargin, bm: hBM, mPass: yrMult < hBM, pass: hMargin > 0 && yrMult < hBM }
+            hig: { pr: hPR, tr: hTR, s35: hS35, r70: hR70, income: hIncome, margin: hMargin, bm: hBM, mPass: yrMult < hBM, pass: hMargin > 0 && yrMult < hBM }
         };
     }, [salary, age, years, spouse, kids, pref, owned, others, homeRent, props, deduction]);
     const banks = [
@@ -431,12 +436,16 @@ function App() {
                                 React.createElement("div", { style: { flex: 1 } },
                                     React.createElement(Field, { label: "\u8CC3\u6599", value: o.rent, onChange: v => uOwn(i, 'rent', v), unit: "\u5186" })),
                                 React.createElement("div", { style: { flex: 1 } },
-                                    React.createElement(Field, { label: "\u7BA1\u7A4D", value: o.mgmt, onChange: v => uOwn(i, 'mgmt', v), unit: "\u5186" }))))),
+                                    React.createElement(Field, { label: "\u7BA1\u7A4D", value: o.mgmt, onChange: v => uOwn(i, 'mgmt', v), unit: "\u5186" })),
+                                React.createElement("div", { style: { flex: 1 } },
+                                    React.createElement(Field, { label: "\u30B5\u30D6\u30EA\u30FC\u30B9", value: o.sub || 0, onChange: v => uOwn(i, 'sub', v), unit: "\u5186" }))))),
                         React.createElement("div", { style: { fontSize: 10, color: C.sub, marginTop: 4 } },
                             "\u203B\u30DC\u30FC\u30CA\u30B9\u306F1\u56DE\u3042\u305F\u308A\u306E\u984D\uFF08\u5E742\u56DE\u3067\u8A08\u7B97\uFF09",
                             React.createElement("br", null),
+                            "\u203B\u7BA1\u7A4D\uFF1D\u7BA1\u7406\u8CBB\uFF0B\u4FEE\u7E55\u7A4D\u7ACB\u91D1\u3002\u30B5\u30D6\u30EA\u30FC\u30B9\u306F\u6771\u65E5\u672C\u306E\u8A08\u7B97\u306B\u4F7F\u7528",
+                            React.createElement("br", null),
                             "\u203B\u5F53\u521D\u501F\u5165\u306F\u697D\u5929\u306E\u8A08\u7B97\u306B\u4F7F\u7528\uFF08\u672A\u5165\u529B\u306E\u7269\u4EF6\u306F\u6B8B\u50B5\u3067\u4EE3\u7528\uFF09"),
-                        owned.length < 10 && addBtn('＋ 物件追加', () => setOwned(p => [...p, { orig: 0, debt: 0, payment: 0, bonus: 0, rent: 0, mgmt: 0 }]))),
+                        owned.length < 10 && addBtn('＋ 物件追加', () => setOwned(p => [...p, { orig: 0, debt: 0, payment: 0, bonus: 0, rent: 0, mgmt: 0, sub: 0 }]))),
                     React.createElement("div", { style: sCard },
                         React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: C.blue, marginBottom: 12 } }, "\uD83D\uDCB3 \u305D\u306E\u4ED6\u501F\u5165"),
                         others.map((o, i) => React.createElement("div", { key: i, style: { display: 'flex', gap: 8, alignItems: 'end' } },
@@ -468,12 +477,16 @@ function App() {
                                         React.createElement(Field, { label: "\u7BA1\u7A4D", value: p.mgmt, onChange: v => uProp(i, 'mgmt', v), unit: "\u5186/\u6708" })),
                                     React.createElement("div", { style: { flex: 1 } },
                                         React.createElement(Field, { label: "\u30DC\u30FC\u30CA\u30B9", value: p.bonus || 0, onChange: v => uProp(i, 'bonus', v), unit: "\u5186" }))),
+                                React.createElement("div", { style: { display: 'flex', gap: 8 } },
+                                    React.createElement("div", { style: { flex: 1 } },
+                                        React.createElement(Field, { label: "\u30B5\u30D6\u30EA\u30FC\u30B9\u624B\u6570\u6599", value: p.sub || 0, onChange: v => uProp(i, 'sub', v), unit: "\u5186/\u6708" })),
+                                    React.createElement("div", { style: { flex: 2 } })),
                                 React.createElement("div", { style: { fontSize: 11, color: C.sub, marginTop: 2 } },
                                     "\u6708\u652F\u6255: \u00A5",
                                     fmt((_a = calc.pc[i]) === null || _a === void 0 ? void 0 : _a.mp),
                                     "\uFF083.194%\u30FB35\u5E74\uFF09"));
                         }),
-                        props.length < 6 && addBtn('＋ 物件追加', () => setProps(p => [...p, { price: 0, bonus: 0, rent: 0, mgmt: 0 }])),
+                        props.length < 6 && addBtn('＋ 物件追加', () => setProps(p => [...p, { price: 0, bonus: 0, rent: 0, mgmt: 0, sub: 0 }])),
                         React.createElement("div", { style: { marginTop: 10, padding: 10, background: C.inputBg, border: `1px solid ${C.border}`, borderRadius: 8 } },
                             React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: C.label, marginBottom: 6 } }, "\u5BE9\u67FB\u91D1\u5229\uFF08\u56FA\u5B9A\u30FB35\u5E74\uFF09"),
                             React.createElement("div", { style: { display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11, color: C.sub } }, [['楽天', '4.847%（25年）'], ['SBJ', '2.2%'], ['SBI', '2.5%'], ['イオン', '3.0%'], ['東日本', '3.5%']].map(([n, r]) => React.createElement("span", { key: n, style: { background: C.card, border: `1px solid ${C.border}`, borderRadius: 6, padding: '3px 8px' } },
@@ -615,9 +628,10 @@ function App() {
                         React.createElement(RRow, { label: "\u652F\u51FA\u5408\u8A08", value: `¥${fmt(calc.hig.tr)}` }),
                         React.createElement(Divider, null),
                         React.createElement(RRow, { label: "\u5E74\u53CE\u00D735%", value: `¥${fmt(calc.hig.s35)}` }),
-                        React.createElement(RRow, { label: "\u5BB6\u8CC3\u53CE\u5165\u2212\u7BA1\u7A4D\u00D770%", value: `¥${fmt(calc.hig.r70)}` }),
+                        React.createElement(RRow, { label: "\uFF08\u5BB6\u8CC3\u2212\u7BA1\u7A4D\u2212\u30B5\u30D6\u30EA\u30FC\u30B9\u624B\u6570\u6599\uFF09\u00D770%", value: `¥${fmt(calc.hig.r70)}` }),
+                        React.createElement(RRow, { label: "\u53CE\u5165\u5408\u8A08", value: `¥${fmt(calc.hig.income)}` }),
                         React.createElement(Divider, null),
-                        React.createElement(RRow, { label: "\u4F59\u88D5\u984D", value: `¥${fmt(calc.hig.margin)}` }),
+                        React.createElement(RRow, { label: "\u8FD4\u6BD4\uFF08\u53CE\u5165\u5408\u8A08\u2212\u652F\u51FA\u5408\u8A08\uFF09", value: `¥${fmt(calc.hig.margin)}`, sub: "\u30D7\u30E9\u30B9\u3067\u57FA\u6E96\u30AF\u30EA\u30A2" }),
                         React.createElement(Divider, null),
                         React.createElement(RRow, { label: "\u5E74\u53CE\u500D\u7387", value: `${fmtR(calc.yrMult)}倍`, sub: `基準${calc.hig.bm}倍` }),
                         React.createElement(Badge, { pass: calc.hig.mPass }))))));
