@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>住所から郵便番号を調べる</title>
+<meta name="claude:search" content="日本の住所を入力すると郵便番号が表示される検索ツール。複数の住所を1行ずつ貼り付けて一括で調べることもでき、結果はコピーできる。町域ごとに全国の郵便番号データ(2026年11月版)を内蔵し、オフラインで動作する。住所検索、郵便番号検索、zip code lookup とも呼ばれる。">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mute:#6b7685;--line:#e2e6ec;--accent:#1f5fbf;--accent-ink:#fff;--warn:#b25e00;--warn-bg:#fff4e5;--ok:#0a7a4b}
+@media (prefers-color-scheme:dark){:root{--bg:#14181e;--card:#1c222b;--ink:#e8ecf1;--mute:#98a3b3;--line:#2e3744;--accent:#6aa4ff;--accent-ink:#0b1220;--warn:#f0b366;--warn-bg:#32270f;--ok:#4cd697}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 18px}
+textarea{width:100%;min-height:92px;resize:vertical;padding:12px 14px;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px}
+textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+.bar{display:flex;gap:8px;align-items:center;margin:8px 0 18px;flex-wrap:wrap}
+.hint{color:var(--mute);font-size:13px;flex:1;min-width:200px}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.res{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.q{color:var(--mute);font-size:13px;word-break:break-all;margin-bottom:6px}
+.cand{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.cand:first-of-type{border-top:0}
+.zip{font-size:26px;font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums;min-width:140px}
+.addr{flex:1;min-width:180px}
+.note{background:var(--warn-bg);color:var(--warn);font-size:13px;border-radius:8px;padding:6px 10px;margin-top:8px}
+.none{color:var(--warn)}
+.foot{color:var(--mute);font-size:12px;margin-top:22px}
+.ok{color:var(--ok);font-size:12px}
+#status{color:var(--mute);font-size:13px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<main>
+  <h1>住所から郵便番号を調べる</h1>
+  <p class="sub">住所を入力すると郵便番号が出ます。1行に1住所で、複数まとめて貼り付けもOK。</p>
+  <textarea id="in" placeholder="例）東京都港区六本木6丁目10番1号&#10;大阪市北区梅田3-1-1&#10;（都道府県は省略しても検索できます）" autofocus></textarea>
+  <div class="bar">
+    <span class="hint" id="status">データ読み込み中…</span>
+    <button id="copyAll" class="pri" type="button">全件コピー</button>
+    <button id="clear" type="button">クリア</button>
+  </div>
+  <div id="out"></div>
+  <p class="foot">郵便番号データは日本郵便の公開データ(2026年11月版)に基づきます。丁目・番地によって番号が分かれる町域や、大口事業所・ビルの個別番号は候補が複数出る場合があります。契約書・重説などに記載する前に、必ず日本郵便の郵便番号検索などで最終確認をしてください。</p>
+</main>
+<script>
+(function(){
+  var rows=[], ready=false;
+  var $in=document.getElementById('in'), $out=document.getElementById('out'), $st=document.getElementById('status');
+
+  var KN={'〇':0,'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+  function kanjiNum(m){
+    if(m.indexOf('十')<0){var s='';for(var i=0;i<m.length;i++)s+=KN[m[i]];return s;}
+    var p=m.split('十'),t=p[0]===''?1:KN[p[0]],o=p[1]===''?0:KN[p[1]];
+    return String(t*10+o);
+  }
+  function norm(s){
+    s=s.normalize('NFKC').replace(/[\s,、]/g,'');
+    s=s.replace(/[‐‑–—―−－]/g,'-');
+    s=s.replace(/[〇一二三四五六七八九十]+/g,kanjiNum);
+    s=s.replace(/[ヶヵケ]/g,'ケ').replace(/大字/g,'');
+    return s;
+  }
+  function fmt(z){return z.slice(0,3)+'-'+z.slice(3);}
+
+  function load(){
+    fetch('postcode.tsv').then(function(r){return r.text();}).then(function(t){
+      var lines=t.split('\n');
+      for(var i=0;i<lines.length;i++){
+        var f=lines[i].split('\t');if(f.length<3)continue;
+        var full=norm(f[1]+f[2]+(f[3]||''));
+        rows.push({z:f[0],p:f[1],c:f[2],t:f[3]||'',k:full,k2:full.slice(norm(f[1]).length)});
+      }
+      ready=true;$st.textContent=rows.length.toLocaleString()+' 件のデータを読み込みました';
+      run();
+    }).catch(function(){$st.textContent='データの読み込みに失敗しました';});
+  }
+
+  function lookup(line){
+    var s=norm(line),best=0,hits=[];
+    for(var i=0;i<rows.length;i++){
+      var r=rows[i],l=0;
+      if(s.indexOf(r.k)===0)l=r.k.length;
+      else if(r.k2.length>=2&&s.indexOf(r.k2)===0)l=r.k2.length;
+      if(!l)continue;
+      if(l>best){best=l;hits=[r];}else if(l===best)hits.push(r);
+    }
+    return hits;
+  }
+
+  function esc(s){return s.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+
+  var current=[]; // [{q, hits}]
+  function run(){
+    if(!ready)return;
+    var lines=$in.value.split('\n').map(function(x){return x.trim();}).filter(Boolean);
+    current=lines.map(function(q){return{q:q,hits:lookup(q)};});
+    var h='';
+    current.forEach(function(it,idx){
+      h+='<div class="res"><div class="q">'+esc(it.q)+'</div>';
+      if(!it.hits.length){
+        h+='<div class="none">該当する郵便番号が見つかりません。都道府県・市区町村・町名の表記を確認してください。</div>';
+      }else{
+        it.hits.forEach(function(r,j){
+          h+='<div class="cand"><div class="zip">〒'+fmt(r.z)+'</div>'+
+             '<div class="addr">'+esc(r.p+r.c+r.t)+'</div>'+
+             '<button type="button" data-copy="'+idx+':'+j+'">コピー</button></div>';
+        });
+        if(it.hits.length>1)h+='<div class="note">同じ町域に複数の郵便番号があります。丁目・番地・ビル名で番号が分かれるため、残りの住所に合うものを選んでください。</div>';
+        else if(!it.hits[0].t)h+='<div class="note">町域まで特定できませんでした。市区町村全体の代表番号です。町名の表記を確認してください。</div>';
+      }
+      h+='</div>';
+    });
+    $out.innerHTML=h;
+  }
+
+  function copy(text,btn){
+    function done(){var o=btn.textContent;btn.textContent='コピーしました';setTimeout(function(){btn.textContent=o;},1200);}
+    try{navigator.clipboard.writeText(text).then(done,fallback);}catch(e){fallback();}
+    function fallback(){
+      var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();
+      try{document.execCommand('copy');done();}catch(e){}ta.remove();
+    }
+  }
+
+  $out.addEventListener('click',function(e){
+    var b=e.target.closest('button[data-copy]');if(!b)return;
+    var p=b.dataset.copy.split(':'),r=current[+p[0]].hits[+p[1]];
+    copy(fmt(r.z),b);
+  });
+  document.getElementById('copyAll').addEventListener('click',function(){
+    var t=current.map(function(it){
+      return it.q+'\t'+(it.hits.length?it.hits.map(function(r){return fmt(r.z);}).join(' / '):'該当なし');
+    }).join('\n');
+    copy(t,this);
+  });
+  document.getElementById('clear').addEventListener('click',function(){$in.value='';run();$in.focus();});
+
+  var timer;$in.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(run,150);});
+  load();
+})();
+</script>
+</body>
+</html>
