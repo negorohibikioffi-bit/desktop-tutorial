@@ -605,11 +605,23 @@ function simRateMig(){if(S.migSim===SIM_RATE_VER)return false;
   S.migSim=SIM_RATE_VER;S.simRate=SIM_RATE;NEWP.sim.rate=SIM_RATE;S.lists.sim.forEach(p=>{p.rate=SIM_RATE});return true}
 function simRatePanel(){const r=S.simRate||SIM_RATE;
   document.getElementById('cfm').innerHTML=`<div class="card" style="margin-bottom:16px"><h2>楽天の金利を全物件に一括変更（${L().length}件）</h2>
+   <h2 class="sub">TIBORから計算（1か月物・毎月10日時点）</h2>
+   <label><span>前回の金利（％）</span><input type="number" step="any" id="st_prev" value="${+(r*100).toFixed(4)}" oninput="simTcalc()"></label>
+   <label><span>前回の基準日の1M TIBOR（％）</span><input type="number" step="any" id="st_t0" value="${S.simTibor||1.41982}" oninput="simTcalc()"></label>
+   <label><span>今回の基準日の1M TIBOR（％）</span><input type="number" step="any" id="st_t1" placeholder="例 1.45000" oninput="simTcalc()"></label>
+   <div class="note" id="st_out" style="margin:4px 0 8px"></div>
+   <div class="bar" style="margin:0 0 10px"><button onclick="simTuse()">この金利を下の欄に入れる</button></div>
+   <h2 class="sub">反映する金利</h2>
    <label><span>金利（％）</span><input type="number" step="any" id="sr_rate" value="${+(r*100).toFixed(4)}"></label>
    <div class="note">全ての物件の金利を、この値に書き換えます。今後追加する物件の初期値にもなります。</div>
    <div class="bar"><button class="pri" onclick="simRateApply()">全物件に反映</button><button onclick="document.getElementById('cfm').innerHTML=''">やめる</button><span class="note" id="srm" style="margin:0"></span></div></div>`}
+function simTcalc(){const g=id=>parseFloat(document.getElementById(id).value),p=g('st_prev'),a=g('st_t0'),b=g('st_t1'),o=document.getElementById('st_out');
+  if([p,a,b].some(x=>isNaN(x))){o.textContent='3つの値を入れると、新しい金利が出ます（前回の金利＋TIBORの差、小数第3位で切り捨て）';window.ST_NEW=null;return}
+  const d=b-a,n=Math.floor((p+d)*1000+1e-9)/1000;window.ST_NEW=n;
+  o.innerHTML=`TIBORの差：${d>=0?'+':''}${d.toFixed(5)}　→　新しい金利：<b>${n.toFixed(3)}%</b>（${p.toFixed(3)}%${d>=0?'＋':'−'}${Math.abs(d).toFixed(5)}）`}
+function simTuse(){if(window.ST_NEW==null)return;document.getElementById('sr_rate').value=window.ST_NEW.toFixed(3);S.simTiboNext=parseFloat(document.getElementById('st_t1').value)}
 function simRateApply(){const x=parseFloat(document.getElementById('sr_rate').value);if(!(x>0&&x<20)){document.getElementById('srm').textContent='金利は0より大きい値（％）で入力してください';return}
-  const v=Number((x/100).toFixed(8));S.simRate=v;NEWP.sim.rate=v;S.lists.sim.forEach(p=>{p.rate=v});save();render();
+  const v=Number((x/100).toFixed(8));S.simRate=v;if(S.simTiboNext){S.simTibor=S.simTiboNext;S.simTiboNext=null}NEWP.sim.rate=v;S.lists.sim.forEach(p=>{p.rate=v});save();render();
   document.getElementById('main').insertAdjacentHTML('afterbegin',`<div class="card" style="margin-bottom:16px">${S.lists.sim.length}件の金利を${+(v*100).toFixed(4)}%に変更しました</div>`)}
 /* ---- 端末をまたぐ同期（本人専用のデータベース。使えない環境では端末内のみ） ---- */
 const setSync=t=>{const e=document.getElementById('sync');if(e)e.textContent=t};
